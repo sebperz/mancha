@@ -8,6 +8,10 @@ Desktop tool for classifying and measuring cells in microscopy images, using mas
   <img src="https://img.shields.io/badge/platform-linux%20%7C%20macOS%20%7C%20windows-lightgrey" alt="Cross-platform">
 </p>
 
+<p align="center">
+  <img src="docs/mancha.png" alt="Mancha: original image, predicted outlines, predicted masks, predicted cell pose" width="100%">
+</p>
+
 ---
 
 ## Overview
