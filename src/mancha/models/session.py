@@ -5,6 +5,7 @@ from dataclasses import dataclass, asdict
 
 from mancha.models.cell_type import CellTypeManager
 from mancha.models.calibration import Calibration
+from mancha.models.measurement_cache import MeasurementCache
 
 CONFIG_FILENAME = ".mancha"
 CONFIG_VERSION = "0.5"
@@ -21,9 +22,20 @@ class Session:
     ):
         self.folder = folder
         self.cell_types = cell_types
-        self.calibration = calibration
+        self.measurements = MeasurementCache()
+        self._calibration = calibration
         self.classifications = classifications or {}
         self.version = version
+
+    @property
+    def calibration(self) -> Calibration | None:
+        return self._calibration
+
+    @calibration.setter
+    def calibration(self, value: Calibration | None) -> None:
+        if value != self._calibration:
+            self._calibration = value
+            self.measurements.clear()
 
     @classmethod
     def new(cls, folder: Path) -> "Session":

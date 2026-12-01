@@ -54,10 +54,10 @@ python -m mancha
 
 1. Click **Select Image Folder** and choose the folder containing your image pairs
 2. Enter the **calibration** (e.g., "100 pixels = 10 um")
-3. **Left-click** on a mask to assign the selected cell type
+3. **Left-click** on a mask to assign the selected cell type. The cell gets an on-image label like `linf_5` (cell type + mask ID)
 4. **Right-click** on a classified mask to unclassify it
 5. Press **Space** or **->** for next image, **<-** for previous
-6. **File > Export CSV** to save your measurements
+6. **File > Export CSV** to save your measurements. Export runs in the background with progress and can be cancelled
 
 ### Folder Structure
 
@@ -79,12 +79,13 @@ Mancha automatically finds matching pairs and validates their dimensions.
 | Feature | Description |
 |---------|-------------|
 | **Cell Classification** | Left-click to assign cell types, right-click to unclassify |
+| **On-image Labels** | Classified cells show their Cell Name (e.g. `linf_5`) with a white halo |
 | **Custom Cell Types** | Create, rename, and delete cell types with auto-assigned colors |
 | **Measurements** | Area, major/minor axis, Feret diameter, perimeter, circularity |
 | **Calibration** | Convert pixel measurements to real-world units (um, mm, etc.) |
 | **Undo/Redo** | Full Ctrl+Z / Ctrl+Y command stack |
 | **Session Persistence** | Auto-saves classification state in the image folder |
-| **CSV Export** | Timestamped CSV with one row per classified mask |
+| **CSV Export** | Background export with progress, ETA, cancel, and measurement cache |
 | **Zoom & Pan** | Scroll to zoom, drag to pan, F key to fit |
 | **Keyboard Shortcuts** | Numbers 1-9 for cell types, arrows/Space for navigation |
 
@@ -112,6 +113,7 @@ Exported files (`mancha-YYYYMMDD.csv`) contain:
 | `image` | Source image filename |
 | `mask_id` | Integer mask identifier |
 | `cell_type` | User-assigned cell type name |
+| `cell_name` | Traceable cell identifier (`cell_type` + `mask_id`, e.g. `linf_5`) |
 | `area` | Area in calibrated units |
 | `major_axis` | Major axis length |
 | `minor_axis` | Minor axis length |

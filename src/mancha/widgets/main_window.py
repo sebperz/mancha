@@ -1,22 +1,24 @@
 from pathlib import Path
+import time
 
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QSplitter, QPushButton, QFileDialog, QStatusBar,
-    QMenuBar, QMenu, QMessageBox, QLabel,
+    QMenuBar, QMenu, QMessageBox, QLabel, QProgressDialog,
 )
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QThread
 from PySide6.QtGui import QAction, QKeySequence, QShortcut
 
 from mancha.models.image_pair import discover_pairs, ImagePair
 from mancha.models.cell_type import CellTypeManager
 from mancha.models.calibration import Calibration
 from mancha.models.session import Session
-from mancha.models.csv_export import export_csv
+from mancha.models.naming import cell_name
 from mancha.utils.undo import UndoManager
 from mancha.widgets.viewport import Viewport
 from mancha.widgets.cell_type_panel import CellTypePanel
 from mancha.widgets.image_list import ImageList
+from mancha.workers.export_worker import ExportWorker
 
 
 class MainWindow(QMainWindow):
@@ -29,6 +31,10 @@ class MainWindow(QMainWindow):
         self._pairs: list[ImagePair] = []
         self._current_index: int = -1
         self._undo_manager = UndoManager()
+        self._export_thread: QThread | None = None
+        self._export_worker: ExportWorker | None = None
+        self._progress_dialog: QProgressDialog | None = None
+        self._export_started = 0.0
 
         self._setup_ui()
         self._setup_menus()
@@ -301,19 +307,23 @@ class MainWindow(QMainWindow):
         if not self._session:
             return
         colors = {}
-        for ct in self._session.cell_types.types:
-            stem = (
-                self._pairs[self._current_index].stem
-                if 0 <= self._current_index < len(self._pairs)
-                else None
-            )
-            if stem:
-                for mid, ct_id in self._session.classifications.get(
-                    stem, {}
-                ).items():
-                    if ct_id == ct.id:
-                        colors[mid] = ct.color
+        labels = {}
+        stem = (
+            self._pairs[self._current_index].stem
+            if 0 <= self._current_index < len(self._pairs)
+            else None
+        )
+        if stem:
+            for mask_id, ct_id in self._session.classifications.get(
+                stem, {}
+            ).items():
+                ct = self._session.cell_types.get(ct_id)
+                if ct is None:
+                    continue
+                colors[int(mask_id)] = ct.color
+                labels[int(mask_id)] = cell_name(ct.name, int(mask_id))
         self._viewport.set_cell_type_colors(colors)
+        self._viewport.set_mask_labels(labels)
 
     # --- Cell type management ---
 
@@ -341,6 +351,7 @@ class MainWindow(QMainWindow):
         if self._session:
             self._session.cell_types.rename(ct_id, new_name)
             self._cell_type_panel.load(self._session.cell_types)
+            self._update_mask_colors_from_session()
             self._save_session()
 
     def _on_cell_type_selected(self, ct_id: str):
@@ -383,6 +394,8 @@ class MainWindow(QMainWindow):
     def _on_export_csv(self):
         if not self._session:
             return
+        if self._export_thread is not None and self._export_thread.isRunning():
+            return
         if self._session.calibration is None:
             reply = QMessageBox.question(
                 self,
@@ -391,8 +404,100 @@ class MainWindow(QMainWindow):
             )
             if reply != QMessageBox.Yes:
                 return
-        path = export_csv(self._session, self._pairs)
-        self.statusBar().showMessage(f"Exported: {path.name}")
+
+        total = sum(
+            len(self._session.classifications.get(pair.stem, {}))
+            for pair in self._pairs
+        )
+        if total == 0:
+            QMessageBox.information(
+                self,
+                "Nothing to Export",
+                "Classify at least one cell before exporting.",
+            )
+            return
+
+        self._export_started = time.monotonic()
+        self._progress_dialog = QProgressDialog(
+            "Exporting measurements...", "Cancel", 0, total, self
+        )
+        self._progress_dialog.setWindowTitle("Export CSV")
+        self._progress_dialog.setWindowModality(Qt.WindowModal)
+        self._progress_dialog.setMinimumDuration(0)
+        self._progress_dialog.setAutoClose(False)
+        self._progress_dialog.setAutoReset(False)
+        self._progress_dialog.canceled.connect(self._cancel_export)
+        self._progress_dialog.show()
+
+        thread = QThread(self)
+        worker = ExportWorker(self._session, self._pairs)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.progress.connect(self._on_export_progress)
+        worker.finished.connect(self._on_export_finished)
+        worker.failed.connect(self._on_export_failed)
+        worker.cancelled.connect(self._on_export_cancelled)
+
+        self._export_thread = thread
+        self._export_worker = worker
+        thread.start()
+
+    def _cancel_export(self):
+        if self._export_worker is not None:
+            self._export_worker.cancel()
+        if self._progress_dialog is not None:
+            self._progress_dialog.setLabelText("Cancelling export...")
+
+    def _on_export_progress(self, done: int, total: int):
+        if self._progress_dialog is None:
+            return
+        self._progress_dialog.setMaximum(total)
+        self._progress_dialog.setValue(done)
+        elapsed = time.monotonic() - self._export_started
+        if done > 0 and total > done:
+            remaining = elapsed / done * (total - done)
+            label = (
+                f"Exporting measurements... {done}/{total}"
+                f"  (ETA {remaining:.0f}s)"
+            )
+        else:
+            label = f"Exporting measurements... {done}/{total}"
+        self._progress_dialog.setLabelText(label)
+
+    def _on_export_finished(self, path):
+        self._close_export_dialog()
+        self.statusBar().showMessage(f"Exported: {Path(path).name}")
+        self._finish_export_thread()
+
+    def _on_export_failed(self, message: str):
+        self._close_export_dialog()
+        QMessageBox.critical(self, "Export Failed", message)
+        self._finish_export_thread()
+
+    def _on_export_cancelled(self):
+        self._close_export_dialog()
+        self.statusBar().showMessage("Export cancelled")
+        self._finish_export_thread()
+
+    def _close_export_dialog(self):
+        if self._progress_dialog is not None:
+            try:
+                self._progress_dialog.canceled.disconnect(
+                    self._cancel_export
+                )
+            except (RuntimeError, TypeError):
+                pass
+            self._progress_dialog.close()
+            self._progress_dialog.deleteLater()
+            self._progress_dialog = None
+
+    def _finish_export_thread(self):
+        if self._export_thread is not None:
+            self._export_thread.quit()
+            self._export_thread.wait(5000)
+            self._export_thread.deleteLater()
+            self._export_thread = None
+        self._export_worker = None
 
     def _on_undo(self):
         self._undo_manager.undo()
@@ -441,6 +546,14 @@ class MainWindow(QMainWindow):
             "cells in microscopy images.\n\n"
             "https://github.com/sebperz/mancha",
         )
+
+    def closeEvent(self, event):
+        if self._export_thread is not None and self._export_thread.isRunning():
+            if self._export_worker is not None:
+                self._export_worker.cancel()
+            self._export_thread.quit()
+            self._export_thread.wait(5000)
+        super().closeEvent(event)
 
     # --- Helpers ---
 

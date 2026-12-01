@@ -36,6 +36,10 @@ _Avoid_: class, label, category
 The act of assigning a Cell Type to a specific Mask.
 _Avoid_: labeling, tagging, annotating
 
+**Cell Name**:
+The traceable identifier of a classified Mask, formed from its Cell Type name and Mask ID (e.g. `linf_5`). Displayed on the image and recorded in the CSV Export.
+_Avoid_: label, tag, annotation
+
 **Unclassified**:
 A Mask that has not been assigned a Cell Type.
 _Avoid_: unlabeled, unassigned, pending
@@ -61,7 +65,7 @@ A working session on a folder containing Image Pairs. State (Cell Types, Calibra
 _Avoid_: project, workspace
 
 **CSV Export**:
-A timestamped `.csv` file written to the folder, containing one row per classified Mask with its image filename, Mask ID, Cell Type, and Measurements.
+A timestamped `.csv` file written to the folder, containing one row per classified Mask with its image filename, Mask ID, Cell Type, Cell Name, and Measurements.
 _Avoid_: results file, data export
 
 ## Relationships
@@ -69,6 +73,7 @@ _Avoid_: results file, data export
 - A **folder** contains one or more **Image Pairs**.
 - An **Image Pair** contains one or more **Masks**.
 - A **Mask** has zero or one **Classification**.
+- A **Classification** gives its **Mask** a **Cell Name**.
 - A **Cell Type** can be assigned to zero or more **Masks**.
 - A **folder** has one **Calibration**.
 - A **Session** produces zero or more **CSV Exports**.

@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 from PIL import Image
 from pathlib import Path
 from tifffile import imwrite
@@ -155,3 +156,57 @@ def test_selected_mask_id_updates_on_click(qtbot: QtBot, tmp_path: Path):
 
     _click(viewport, qtbot, 7, 7)
     assert viewport.selected_mask_id == 2
+
+
+def test_set_mask_labels_creates_label_for_each_mask(qtbot: QtBot, tmp_path: Path):
+    viewport = _setup_viewport(qtbot, tmp_path)
+
+    viewport.set_mask_labels({1: "linf_1", 2: "euc_2"})
+
+    assert viewport.label_items[1].toPlainText() == "linf_1"
+    assert viewport.label_items[2].toPlainText() == "euc_2"
+
+
+def test_labels_are_centered_on_mask_centroids(qtbot: QtBot, tmp_path: Path):
+    viewport = _setup_viewport(qtbot, tmp_path)
+
+    viewport.set_mask_labels({1: "linf_1"})
+
+    item = viewport.label_items[1]
+    rect = item.boundingRect()
+    center = item.pos() + QPointF(rect.width() / 2, rect.height() / 2)
+    # Mask 1 spans rows 2-4 and columns 2-4, so its centroid is (3, 3).
+    assert center.x() == pytest.approx(3.0, abs=0.5)
+    assert center.y() == pytest.approx(3.0, abs=0.5)
+
+
+def test_labels_update_without_duplicating_items(qtbot: QtBot, tmp_path: Path):
+    viewport = _setup_viewport(qtbot, tmp_path)
+
+    viewport.set_mask_labels({1: "linf_1"})
+    viewport.set_mask_labels({1: "linfocito_1"})
+
+    assert len(viewport.label_items) == 1
+    assert viewport.label_items[1].toPlainText() == "linfocito_1"
+
+
+def test_removed_labels_disappear(qtbot: QtBot, tmp_path: Path):
+    viewport = _setup_viewport(qtbot, tmp_path)
+
+    viewport.set_mask_labels({1: "linf_1", 2: "euc_2"})
+    viewport.set_mask_labels({1: "linf_1"})
+
+    assert set(viewport.label_items) == {1}
+
+
+def test_hide_masks_hides_labels_too(qtbot: QtBot, tmp_path: Path):
+    viewport = _setup_viewport(qtbot, tmp_path)
+    viewport.set_mask_labels({1: "linf_1"})
+
+    viewport.hide_masks()
+
+    assert not viewport.label_items[1].isVisible()
+
+    viewport.show_masks()
+
+    assert viewport.label_items[1].isVisible()
